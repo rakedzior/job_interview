@@ -1,0 +1,49 @@
+version: 2
+
+models:
+  - name: fct_orders_current
+    description: >
+      Current order state at one row per order_id. Incremental MERGE uses
+      Snowflake ingestion time to catch newly loaded late arrivals. Historical
+      reprocessing can be widened with backfill_start_ingested_at.
+    columns:
+      - name: order_id
+        description: "Stable business key for the current order state"
+      - name: ordered_at
+        description: "Business event time; may be older than the file arrival"
+      - name: updated_at
+        description: "Source-system time when the order row was last changed"
+      - name: ingested_at
+        description: "Snowflake time when the source file was scanned"
+
+  - name: fct_daily_sales
+    description: >
+      Daily order and cancellation monitoring at one row per order date,
+      country, and currency. Sales values remain separated by currency.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ['order_date', 'country', 'currency']
+    columns:
+      - name: order_date
+        description: "Date of the order"
+        data_tests:
+          - not_null
+      - name: country
+        description: "Country of the order"
+        data_tests:
+            - not_null
+      - name: currency
+        description: "Currency used for the order"
+        data_tests:
+            - not_null
+      - name: total_orders
+        description: "All orders in the date, country, and currency group"
+      - name: cancelled_orders
+        description: "Orders whose current status is cancelled"
+      - name: gross_sales
+        description: "Order value for every status other than cancelled; not recognized revenue"
+      - name: cancelled_value
+        description: "Order value for orders whose current status is cancelled"
+      - name: cancellation_rate
+        description: "Cancelled orders divided by all orders in the group"

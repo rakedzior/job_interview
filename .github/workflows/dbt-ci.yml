@@ -1,0 +1,55 @@
+name: dbt CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dbt-parse:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-apth: airflow/requirements.txt
+
+      - name: Install dbt
+        run: python -m pip install -r airflow/requirements.txt
+
+      - name: Create temporary CI profile
+        run: |
+          cat > profiles.yml <<'YAML'
+          default:
+            target: ci
+            outputs:
+              ci:
+                type: snowflake
+                account: placeholder
+                user: placeholder
+                password: placeholder
+                role: placeholder
+                database: placeholder
+                warehouse: placeholder
+                schema: ci
+                threads: 1
+          YAML
+
+      - name: Install dbt packages
+        run: dbt deps
+
+      - name: Parse dbt project
+        run: dbt parse --no-partial-parse

@@ -1,0 +1,10 @@
+version: 2
+
+sources:
+  - name: raw
+    database: DE_LAB
+    schema: RAW
+    tables:
+      - name: orders_csv
+      - name: customers_json
+      - name: order_items_parquet

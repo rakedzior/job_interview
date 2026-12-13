@@ -1,0 +1,82 @@
+version: 2
+
+models:
+  - name: stg_orders
+    description: "Staging model for orders data"
+    columns:
+      - name: order_id
+        description: "Unique identifier for each order"
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_id
+        description: "Identifier for the customer who placed the order"
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_customers')
+                field: customer_id
+          - not_null
+      - name: ordered_at
+        description: "Timestamp when the order was placed"
+      - name: updated_at
+        description: "Source timestamp when the order row was last changed"
+      - name: ingested_at
+        description: "Snowflake load time for the staged source record"
+      - name: source_file
+        description: "Immutable GCS object path that supplied this order version"
+      - name: source_row_number
+        description: "Row position within the source object for deterministic tie-breaking"
+      - name: status
+        description: "Current status of the order"
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['completed', 'shipped', 'cancelled']
+      - name: currency
+        description: "Currency used for the order"
+      - name: order_total
+        description: "Total amount of the order"
+
+  - name: stg_order_items
+    description: "Staging model for order items data"
+    columns:
+      - name: order_id
+        description: "Unique identifier for the order to which this item belongs"
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: product_id
+        description: "Identifier for the product in the order item"
+        data_tests:
+          - not_null
+      - name: quantity
+        description: "Quantity of the product ordered"
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 1
+      - name: unit_price
+        description: "Unit price of the product"
+        data_tests:
+          - not_null
+      - name: line_amount
+        description: "Total amount for this line item"
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ['order_id', 'product_id']
+
+
+  - name: stg_customers
+    description: "Staging model for customers data"
+    columns:
+      - name: customer_id
+        description: "Unique identifier for each customer"
+        data_tests:
+          - unique
+          - not_null
