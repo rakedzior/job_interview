@@ -54,6 +54,103 @@ jobs:
       - name: Parse dbt project
         run: dbt parse --no-partial-parse
 
+  slim-ci:
+    name: Slim CI for pull requests
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    needs: dbt-parse
+    runs-on: ubuntu-latest
+    environment: snowflake-dev
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+
+    steps:
+      - name: Check out pull request
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out main for baseline
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          path: baseline
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: airflow/requirements.txt
+
+      - name: Install dbt
+        run: python -m pip install -r airflow/requirements.txt
+
+      - name: Get Snowflake OIDC token
+        uses: snowflakedb/snowflake-actions@v3
+        with:
+          use-oidc: true
+
+      - name: Create temporary dbt profile
+        run: |
+          mkdir -p "$RUNNER_TEMP/dbt-profile"
+          cat > "$RUNNER_TEMP/dbt-profile/profiles.yml" <<'YAML'
+          default:
+            target: ci_pr
+            outputs:
+              ci:
+                type: snowflake
+                account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+                role: DBT_CI_ROLE
+                database: DE_LAB
+                warehouse: DE_LAB_WH
+                schema: DBT_CI
+                threads: 2
+                authenticator: workload_identity
+                workload_identity_provider: OIDC
+                token: "{{ env_var('SNOWFLAKE_TOKEN') }}"
+              ci_pr:
+                type: snowflake
+                account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+                role: DBT_CI_ROLE
+                database: DE_LAB
+                warehouse: DE_LAB_WH
+                schema: DBT_CI_PR
+                threads: 2
+                authenticator: workload_identity
+                workload_identity_provider: OIDC
+                token: "{{ env_var('SNOWFLAKE_TOKEN') }}"
+          YAML
+
+      - name: Install main branch dbt packages
+        run: dbt deps --project-dir baseline --profiles-dir "$RUNNER_TEMP/dbt-profile"
+
+      - name: Create main branch baseline manifest
+        run: >-
+          dbt parse
+          --project-dir baseline
+          --profiles-dir "$RUNNER_TEMP/dbt-profile"
+          --target ci
+          --no-partial-parse
+
+      - name: Install pull request dbt packages
+        run: dbt deps --profiles-dir "$RUNNER_TEMP/dbt-profile"
+
+      - name: Build changed models and tests
+        run: >-
+          dbt build
+          --profiles-dir "$RUNNER_TEMP/dbt-profile"
+          --target ci_pr
+          --select "state:modified+"
+          --state baseline/target
+          --defer
+          --favor-state
+
   deploy-dev:
     name: Build dbt models in Snowflake dev
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
